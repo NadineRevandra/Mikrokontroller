@@ -1,0 +1,82 @@
+MIKON Vault - Arduino and Blynk setup
+
+Upload MikonVault.ino for DOIT ESP32 DEVKIT V1. The Arduino libraries
+are Blynk, ESP32Servo, Adafruit SSD1306 and Adafruit GFX Library. Install
+their dependencies if Arduino IDE prompts. Serial Monitor is 115200 baud.
+
+Carrier wiring
+- Keypad J2: R1-R4 = GPIO23, GPIO22, GPIO21, GPIO19;
+  C1-C4 = GPIO18, GPIO17, GPIO16, GPIO4.
+- Door sensor J3: GPIO26 to GND when the door closes (INPUT_PULLUP).
+- Servo J4: PWM GPIO27, 5 V, GND, in that order.
+- Active buzzer J5: carrier driver enable on GPIO32.
+- OK LED GPIO33 and DENY LED GPIO13.
+- SSD1306 I2C OLED: 3V3, GND, SDA GPIO25, SCL GPIO14.
+
+For USB testing, leave JP1 open and feed regulated 5 V into J1 for the
+servo and buzzer. For standalone operation, disconnect USB and fit JP1
+before powering the carrier from J1. Test the 0/65 degree servo positions
+with the latch disengaged and adjust lockedAngle/unlockedAngle to suit it.
+
+Local operation
+- Enter 20506. The fifth digit submits automatically. * clears the entry.
+- Five consecutive wrong PINs pause numeric entry for 30 seconds.
+- The servo relocks after at least 5 seconds unlocked and 2 seconds with
+  the door continuously closed. The buzzer sounds for 300 ms on closure.
+- D immediately commands an unlock and records an emergency event.
+  Anyone at the keypad can use D. Set enableKeypadEmergency to false
+  to disable that override. Set showPinDigits to false for masked entry.
+- A lock reading is the commanded servo position. The separate reed
+  switch indicates door position. There is no bolt-position feedback.
+
+Blynk Console
+1. Create an ESP32 / Wi-Fi template. In the template's Datastreams, create
+   these Virtual Pin datastreams. Use display widgets for these readings.
+
+   Pin   Type          Name / values
+   V0    Integer       Latch command (0 Locked, 1 Unlocked, 2 Servo fault)
+   V1    Integer       Door (0 Closed, 1 Open)
+   V2    Integer       Total failed PIN attempts
+   V3    String        Last unlock time (WIB)
+   V4    String        Last failed PIN time (WIB)
+   V5    String        Last event and time (WIB)
+   V6    Integer       Events dropped from the offline queue this boot
+   V7    String        Last lock command time (WIB)
+
+   Set V0 range 0-2, V1 range 0-1, and V2/V6 range 0-2147483647.
+   V0 and V1 can also use Enumerable datastreams with those exact values.
+
+2. Under Events, add these custom event codes and enable Timeline
+   recording. Enable push notifications and choose a recipient for the
+   events you want alerts for, such as pin_failed and door_alert.
+
+   pin_failed        A complete five-digit PIN was incorrect
+   vault_unlocked    A valid PIN commanded unlock
+   emergency_unlock  The local D override commanded unlock
+   vault_locked      Automatic relock commanded
+   door_alert        Door opened while the servo was commanded locked
+   servo_fault       Servo PWM could not initialize
+
+3. Save the template and create a device from it. In this sketch folder,
+   copy VaultSecrets.example.h to VaultSecrets.h. Fill in the Blynk
+   template ID/name, device Auth Token, Wi-Fi SSID and Wi-Fi password.
+   Keep the secrets file private. Upload again and check Serial Monitor
+   for "Blynk monitoring online". Internet access and NTP are required
+   for the certificate-verified Blynk connection.
+
+Test
+Enter an incorrect five-digit PIN. The red LED and OLED should show
+Denied. In Blynk, verify V2 increments, V4 shows the time, and pin_failed
+appears in the device Timeline. Enter 20506 and check V0/V3, then close
+the door and check V0/V7 after the relock delay. Test D separately if
+enabled. The PIN digits are never sent to Blynk.
+
+Offline behavior
+Local control works without Wi-Fi or a credentials file. The firmware
+saves the failed-attempt total in ESP32 flash. It keeps up to 32 pending
+events in RAM while offline when Blynk is configured. The queue and
+last-event timestamps reset on reboot. Reconnecting publishes the
+current snapshot and submits queued events with their occurrence times
+in the event descriptions. A tilde marks a pre-sync time estimated from
+uptime after the clock syncs. App state is last reported when offline.
+Blynk applies its per-device event limits and notification settings.
